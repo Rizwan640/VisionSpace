@@ -27,7 +27,8 @@ class ArRenderer(
 
     @Volatile private var session: Session? = null
     @Volatile private var placementRequested = false
-    @Volatile private var screenWidth = 1.2f
+    @Volatile private var screenWidth = 0.8f
+    @Volatile private var displayRotation = Surface.ROTATION_0
 
     private var cameraTextureId = -1
     private var cameraTextureConfigured = false
@@ -69,7 +70,15 @@ class ArRenderer(
     }
 
     fun changeWidth(delta: Float) {
-        screenWidth = (screenWidth + delta).coerceIn(0.4f, 3.0f)
+        screenWidth = (screenWidth + delta).coerceIn(0.4f, 2.0f)
+    }
+
+    fun setDisplayRotation(rotation: Int) {
+        displayRotation = rotation
+        try {
+            session?.setDisplayGeometry(rotation, surfaceWidth, surfaceHeight)
+        } catch (_: Exception) {
+        }
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -85,7 +94,7 @@ class ArRenderer(
         surfaceHeight = height
         GLES20.glViewport(0, 0, width, height)
         try {
-            session?.setDisplayGeometry(Surface.ROTATION_0, width, height)
+            session?.setDisplayGeometry(displayRotation, width, height)
         } catch (_: Exception) {
         }
     }
@@ -101,7 +110,7 @@ class ArRenderer(
             }
             val frame = activeSession.update()
             if (frame.hasDisplayGeometryChanged()) {
-                activeSession.setDisplayGeometry(Surface.ROTATION_0, surfaceWidth, surfaceHeight)
+                activeSession.setDisplayGeometry(displayRotation, surfaceWidth, surfaceHeight)
             }
 
             drawCameraBackground(frame)
@@ -132,24 +141,23 @@ class ArRenderer(
                 publishStatus("Screen placed • Keep moving slowly to stabilize")
             }
 
-            var currentAnchor = anchor
-            if (currentAnchor?.trackingState == TrackingState.STOPPED && placedPose != null) {
-                // A STOPPED anchor cannot recover. Recreate it at the saved world pose
-                // only after the camera has valid tracking again.
+            val currentAnchor = anchor
+            if (currentAnchor?.trackingState == TrackingState.STOPPED) {
+                // STOPPED means this anchor is permanently invalid. Recreating it from
+                // an old pose after ARCore has relocalized can place the panel in a
+                // different coordinate map, making it jump or grow across the view.
                 currentAnchor.detach()
-                currentAnchor = activeSession.createAnchor(placedPose!!)
-                anchor = currentAnchor
-            }
-
-            if (currentAnchor != null && currentAnchor.trackingState == TrackingState.TRACKING) {
-                // The ARCore anchor is the source of truth for the panel's world position.
+                anchor = null
+                placedPose = null
+                publishStatus("Tracking reset • Place screen again")
+            } else if (currentAnchor?.trackingState == TrackingState.TRACKING) {
+                // Draw only from ARCore's currently tracked world anchor.
                 placedPose = currentAnchor.pose
                 drawVirtualScreen(currentAnchor.pose)
                 publishStatus("Screen placed • World locked")
-            } else if (placedPose != null) {
-                // Do not draw a stale pose while its anchor is paused. Wait for ARCore
-                // to provide a valid anchor pose again, preventing visible world drift.
-                publishStatus("Screen saved • ARCore is reacquiring anchor")
+            } else if (currentAnchor?.trackingState == TrackingState.PAUSED) {
+                // Keep the last world pose internally, but never draw it with uncertain tracking.
+                publishStatus("Anchor paused • Move phone slowly to relocalize")
             } else {
                 publishStatus("Tracking active • Tap PLACE SCREEN")
             }
@@ -210,7 +218,7 @@ class ArRenderer(
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
 
         GLES20.glUniformMatrix4fv(matrix, 1, false, mvp, 0)
-        GLES20.glUniform4f(color, 0.035f, 0.045f, 0.06f, 0.94f)
+        GLES20.glUniform4f(color, 0.035f, 0.045f, 0.06f, 0.78f)
         vertices.position(0)
         GLES20.glEnableVertexAttribArray(position)
         GLES20.glVertexAttribPointer(position, 3, GLES20.GL_FLOAT, false, 12, vertices)
