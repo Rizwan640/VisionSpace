@@ -151,7 +151,8 @@ class ArRenderer(
         quadVertices.position(2)
         val uvBuffer = floatBuffer(transformedUv)
         GLES20.glEnableVertexAttribArray(texCoord)
-        GLES20.glVertexAttribPointer(texCoord, 2, GLES20.GL_FLOAT, false, 16, uvBuffer)
+        // UVs are tightly packed (two floats per vertex), unlike the interleaved position buffer.
+        GLES20.glVertexAttribPointer(texCoord, 2, GLES20.GL_FLOAT, false, 8, uvBuffer)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext_GL_TEXTURE_EXTERNAL_OES, cameraTextureId)
