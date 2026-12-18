@@ -34,6 +34,8 @@ class ArRenderer(
     private var backgroundProgram = 0
     private var screenProgram = 0
     private var anchor: com.google.ar.core.Anchor? = null
+    // Keep the last valid world pose so a brief ARCore anchor pause does not make the panel vanish.
+    private var placedPose: Pose? = null
     private var surfaceWidth = 1
     private var surfaceHeight = 1
     private var lastStatus = ""
@@ -114,18 +116,31 @@ class ArRenderer(
             camera.getViewMatrix(view, 0)
 
             if (placementRequested) {
-                anchor?.detach()
+                // Place in the camera's local forward direction, then preserve that pose in world space.
                 val screenPose = camera.pose.compose(Pose.makeTranslation(0f, 0f, -1.5f))
+                anchor?.detach()
                 anchor = activeSession.createAnchor(screenPose)
+                placedPose = screenPose
                 placementRequested = false
-                publishStatus("Screen placed • World tracking active")
+                publishStatus("Screen placed • Keep moving slowly to stabilize")
             }
 
             val currentAnchor = anchor
             if (currentAnchor != null && currentAnchor.trackingState == TrackingState.TRACKING) {
-                drawVirtualScreen(currentAnchor)
-            } else if (currentAnchor != null) {
-                publishStatus("Screen tracking limited • Move phone slowly")
+                // ARCore's refined anchor pose is preferred whenever tracking is healthy.
+                placedPose = currentAnchor.pose
+            }
+
+            val poseToRender = placedPose
+            if (poseToRender != null) {
+                // Render from the last known world pose even during a short anchor PAUSED state.
+                // This avoids the previous behavior where the panel disappeared immediately.
+                drawVirtualScreen(poseToRender)
+                if (currentAnchor?.trackingState == TrackingState.PAUSED) {
+                    publishStatus("Screen retained • Improving tracking")
+                } else {
+                    publishStatus("Screen placed • World locked")
+                }
             } else {
                 publishStatus("Tracking active • Tap PLACE SCREEN")
             }
@@ -162,8 +177,8 @@ class ArRenderer(
         GLES20.glDisableVertexAttribArray(texCoord)
     }
 
-    private fun drawVirtualScreen(anchor: com.google.ar.core.Anchor) {
-        anchor.pose.toMatrix(model, 0)
+    private fun drawVirtualScreen(screenPose: Pose) {
+        screenPose.toMatrix(model, 0)
         Matrix.multiplyMM(viewModel, 0, view, 0, model, 0)
         Matrix.multiplyMM(mvp, 0, projection, 0, viewModel, 0)
 
@@ -190,6 +205,7 @@ class ArRenderer(
         vertices.position(0)
         GLES20.glEnableVertexAttribArray(position)
         GLES20.glVertexAttribPointer(position, 3, GLES20.GL_FLOAT, false, 12, vertices)
+        screenIndices.position(0)
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, 6, GLES20.GL_UNSIGNED_SHORT, screenIndices)
         GLES20.glDisableVertexAttribArray(position)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
