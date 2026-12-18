@@ -108,7 +108,15 @@ class ArRenderer(
 
             val camera = frame.camera
             if (camera.trackingState != TrackingState.TRACKING) {
-                publishStatus("Searching for tracking • Move phone slowly")
+                // Do not exit before drawing an already placed panel. Keep the last valid
+                // camera matrices and last known world pose until ARCore tracking recovers.
+                val retainedPose = placedPose
+                if (retainedPose != null) {
+                    drawVirtualScreen(retainedPose)
+                    publishStatus("Screen retained • Move phone slowly to restore tracking")
+                } else {
+                    publishStatus("Searching for tracking • Move phone slowly")
+                }
                 return
             }
 
