@@ -147,6 +147,7 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_PERMISSION_REQUEST)
             return
         }
+        renderer.setDisplayRotation(windowManager.defaultDisplay.rotation)
         resumeArSession()
     }
 
