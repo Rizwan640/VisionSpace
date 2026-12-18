@@ -108,12 +108,11 @@ class ArRenderer(
 
             val camera = frame.camera
             if (camera.trackingState != TrackingState.TRACKING) {
-                // Do not exit before drawing an already placed panel. Keep the last valid
-                // camera matrices and last known world pose until ARCore tracking recovers.
-                val retainedPose = placedPose
-                if (retainedPose != null) {
-                    drawVirtualScreen(retainedPose)
-                    publishStatus("Screen retained • Move phone slowly to restore tracking")
+                // Never render with stale camera matrices: that makes a world-locked panel
+                // appear to slide or change size while the camera pose is no longer valid.
+                // Keep the anchor and last world pose; ARCore will resume it when tracking returns.
+                if (placedPose != null) {
+                    publishStatus("Tracking paused • Keep screen still and move phone slowly")
                 } else {
                     publishStatus("Searching for tracking • Move phone slowly")
                 }
@@ -133,22 +132,24 @@ class ArRenderer(
                 publishStatus("Screen placed • Keep moving slowly to stabilize")
             }
 
-            val currentAnchor = anchor
-            if (currentAnchor != null && currentAnchor.trackingState == TrackingState.TRACKING) {
-                // ARCore's refined anchor pose is preferred whenever tracking is healthy.
-                placedPose = currentAnchor.pose
+            var currentAnchor = anchor
+            if (currentAnchor?.trackingState == TrackingState.STOPPED && placedPose != null) {
+                // A STOPPED anchor cannot recover. Recreate it at the saved world pose
+                // only after the camera has valid tracking again.
+                currentAnchor.detach()
+                currentAnchor = activeSession.createAnchor(placedPose!!)
+                anchor = currentAnchor
             }
 
-            val poseToRender = placedPose
-            if (poseToRender != null) {
-                // Render from the last known world pose even during a short anchor PAUSED state.
-                // This avoids the previous behavior where the panel disappeared immediately.
-                drawVirtualScreen(poseToRender)
-                if (currentAnchor?.trackingState == TrackingState.PAUSED) {
-                    publishStatus("Screen retained • Improving tracking")
-                } else {
-                    publishStatus("Screen placed • World locked")
-                }
+            if (currentAnchor != null && currentAnchor.trackingState == TrackingState.TRACKING) {
+                // The ARCore anchor is the source of truth for the panel's world position.
+                placedPose = currentAnchor.pose
+                drawVirtualScreen(currentAnchor.pose)
+                publishStatus("Screen placed • World locked")
+            } else if (placedPose != null) {
+                // Do not draw a stale pose while its anchor is paused. Wait for ARCore
+                // to provide a valid anchor pose again, preventing visible world drift.
+                publishStatus("Screen saved • ARCore is reacquiring anchor")
             } else {
                 publishStatus("Tracking active • Tap PLACE SCREEN")
             }
